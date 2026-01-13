@@ -1,0 +1,95 @@
+spring:
+  application:
+    name: eventagent
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/eventagent}
+    username: ${DB_USERNAME:eventagent}
+    password: ${DB_PASSWORD:eventagent123}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${KAFKA_GROUP_ID:eventagent-group}
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: ${KAFKA_MAX_POLL_RECORDS:100}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: manual
+      type: batch
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+eventagent:
+  kafka:
+    topic: ${KAFKA_TOPIC:eventagent-input}
+    group-id: ${KAFKA_GROUP_ID:eventagent-group}
+    partition-count: ${KAFKA_PARTITION_COUNT:3}
+    consumer-batch-size: ${KAFKA_CONSUMER_BATCH_SIZE:10}
+    max-poll-records: ${KAFKA_MAX_POLL_RECORDS:100}
+
+  worker:
+    count: ${WORKER_COUNT:5}
+    heartbeat-interval-seconds: ${WORKER_HEARTBEAT_SECONDS:10}
+    heartbeat-timeout-seconds: ${WORKER_TIMEOUT_SECONDS:60}
+    max-processing-minutes: ${WORKER_MAX_MINUTES:30}
+
+  backpressure:
+    threshold: ${BACKPRESSURE_THRESHOLD:1000}
+    resume-threshold: ${BACKPRESSURE_RESUME:500}
+
+  retry:
+    max-retry: ${MAX_RETRY:3}
+    initial-backoff-millis: ${RETRY_BACKOFF_MILLIS:1000}
+    backoff-multiplier: ${RETRY_BACKOFF_MULTIPLIER:2.0}
+
+  cleanup:
+    enabled: ${CLEANUP_ENABLED:true}
+    retention-days: ${RETENTION_DAYS:7}
+    cron: ${CLEANUP_CRON:0 0 2 * * ?}
+
+  fallback:
+    initial-delay-seconds: ${FALLBACK_INITIAL_DELAY:60}
+    fixed-delay-seconds: ${FALLBACK_FIXED_DELAY:30}
+
+  timeout-recovery:
+    initial-delay-seconds: ${TIMEOUT_RECOVERY_INITIAL_DELAY:120}
+    interval-seconds: ${TIMEOUT_RECOVERY_INTERVAL:60}
+
+logging:
+  level:
+    com.eventagent: ${LOG_LEVEL:INFO}
+    org.springframework.kafka: ${KAFKA_LOG_LEVEL:WARN}
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+  health:
+    livenessState:
+      enabled: true
+    readinessState:
+      enabled: true

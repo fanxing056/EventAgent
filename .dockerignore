@@ -1,0 +1,13 @@
+.git
+.gitignore
+.idea
+*.iml
+.prompt
+Dockerfile
+.dockerignore
+README.md
+LICENSE
+mvnw
+mvnw.cmd
+target/
+*.log

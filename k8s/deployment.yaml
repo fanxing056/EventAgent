@@ -1,0 +1,219 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eventagent
+  labels:
+    app: eventagent
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: eventagent
+  template:
+    metadata:
+      labels:
+        app: eventagent
+    spec:
+      containers:
+      - name: eventagent
+        image: eventagent:1.0.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8080
+          protocol: TCP
+
+        env:
+        - name: SPRING_PROFILES_ACTIVE
+          value: "prod"
+
+        # Database
+        - name: DB_URL
+          valueFrom:
+            configMapKeyRef:
+              name: eventagent-config
+              key: db.url
+
+        - name: DB_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: eventagent-secrets
+              key: db.username
+
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: eventagent-secrets
+              key: db.password
+
+        # Kafka
+        - name: KAFKA_BOOTSTRAP_SERVERS
+          valueFrom:
+            configMapKeyRef:
+              name: eventagent-config
+              key: kafka.bootstrap.servers
+
+        - name: KAFKA_TOPIC
+          valueFrom:
+            configMapKeyRef:
+              name: eventagent-config
+              key: kafka.topic
+
+        # Worker Configuration
+        - name: WORKER_COUNT
+          value: "5"
+
+        - name: WORKER_TIMEOUT_SECONDS
+          value: "60"
+
+        # Backpressure
+        - name: BACKPRESSURE_THRESHOLD
+          value: "1000"
+
+        # Retry
+        - name: MAX_RETRY
+          value: "3"
+
+        # JVM
+        - name: JAVA_OPTS
+          value: "-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC"
+
+        # Resources
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+
+        # Probes
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8080
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 3
+
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+
+        # Lifecycle
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sh", "-c", "sleep 15"]
+
+      # Graceful shutdown
+      terminationGracePeriodSeconds: 30
+
+      # Anti-affinity for high availability
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - eventagent
+              topologyKey: kubernetes.io/hostname
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eventagent
+  labels:
+    app: eventagent
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: eventagent
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eventagent-config
+data:
+  db.url: "jdbc:postgresql://postgres-service:5432/eventagent"
+  kafka.bootstrap.servers: "kafka-service:9092"
+  kafka.topic: "eventagent-input"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: eventagent-secrets
+type: Opaque
+data:
+  db.username: ZXZlbnRhZ2VudA==
+  db.password: ZXZlbnRhZ2VudDEyMw==
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: eventagent-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: eventagent
+
+  minReplicas: 3
+  maxReplicas: 10
+
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 60
+
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 30
+      - type: Pods
+        value: 2
+        periodSeconds: 60
